@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT History Cleaner
 // @namespace    https://github.com/jpmontez
-// @version      1.26
+// @version      1.27
 // @description  Bulk-delete YouTube watch history by time range
 // @match        *://www.youtube.com/*
 // @match        *://youtube.com/*
@@ -1857,7 +1857,7 @@
   // one failed, else 'done'.
   async function deleteViaApi(cmds) {
     const total = cmds.length;
-    const BATCH = 50;
+    const BATCH = 25; // YouTube processed only the first 30 of a 50-token request (2026-12-22)
     const run   = _run;
     for (let i = 0; i < total && !cancelRequested; ) {
       const slice     = cmds.slice(i, i === 0 ? 1 : i + BATCH);

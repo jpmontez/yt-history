@@ -120,6 +120,13 @@ async function readyToDelete(count, respond) {
   return t;
 }
 
+test('nothing is skipped when YouTube only processes the first 30 tokens of a request', async () => {
+  const { app } = await readyToDelete(200, body => ok({ feedbackResponses: body.feedbackTokens.map((_, i) => ({ isProcessed: i < 30 })) }));
+  app.handleDelete();
+  await settle();
+  assert.deepStrictEqual([app.state, app.deleted, app.skipped], ['done', 200, 0]);
+});
+
 test('one 503 during a delete is retried', async () => {
   const { app } = await readyToDelete(200, (body, n) => (n === 3 ? fail(503) : processed(body)));
   app.handleDelete();
@@ -133,7 +140,7 @@ test('a delete that keeps failing stops and shows red, not green', async () => {
   t.els['ytc-panel'].insertBefore = n => infos.push(n.className);
   t.app.handleDelete();
   await settle();
-  assert.deepStrictEqual([t.app.state, t.app.deleted, t.app.skipped], ['done', 51, 149]);
+  assert.deepStrictEqual([t.app.state, t.app.deleted, t.app.skipped], ['done', 26, 174]);
   assert.ok(!infos.includes('ytc-info ytc-info-green'));
 });
 
