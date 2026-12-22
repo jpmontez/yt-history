@@ -38,7 +38,7 @@ The panel appears in the sidebar, or above the video feed in narrow windows.
    - **Custom Date:** pick an exact date or date range on the calendar (see [Custom Date Picker](#custom-date-picker)).
 2. Click **Scan**. The script reads your history and shows how many entries match — in seconds for most histories, without scrolling the page.
 3. Click **Delete N items** to start. A progress bar and ETA track the run, and you can switch to another tab or window while it works. Click **Cancel** to stop early; anything already deleted stays deleted.
-4. When it finishes, a green confirmation shows how many entries were deleted (and how many were skipped, if any). The history page itself doesn't update on its own — click **Refresh Page** to see the result, or **Scan Again** to start over.
+4. When it finishes, a green confirmation shows how many entries were deleted (and how many were skipped, if any). If YouTube stops responding partway, a red message says how many are left; scan again to finish. The history page itself doesn't update on its own — click **Refresh Page** to see the result, or **Scan Again** to start over.
 
 **Removing a single video:** hover (or tab to) any thumbnail in the feed and a **✕** appears in its top-left corner — click it to remove just that video without opening YouTube's own menu. It's disabled while a scan or deletion is running.
 
@@ -91,9 +91,15 @@ All requests go to youtube.com with your existing session. The only other reques
 
 - **Keep the tab open:** API mode runs in a background tab, but the script only runs while that tab is open. Closing it, or navigating it to another YouTube page, stops the run.
 - **Tied to YouTube internals:** YouTube changes its page and internal API from time to time. If the script stops working, its selectors or response parsing may need updating. It falls back to page mode where it can.
-- **English only:** date headings and the "Remove from watch history" label are matched in English.
+- **English only:** date headings and the "Remove from watch history" label are matched in English. If a scan leaves out entries because it can't read their date heading, the panel says so; **All time** includes them.
 - **No undo:** deletions are permanent, and there is no confirmation prompt — the count on the **Delete N items** button is the only warning.
 - **Personal use:** this isn't packaged as a browser extension; updates come through your userscript manager (see [Installation](#installation)).
+
+---
+
+## Tests
+
+`node --test` runs the script against a fake YouTube. No dependencies, no network.
 
 ---
 

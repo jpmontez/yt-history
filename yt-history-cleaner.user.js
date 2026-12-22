@@ -33,6 +33,7 @@
       const onHistory = window.location.pathname === '/feed/history';
       const existing  = document.getElementById('ytc-panel');
       if (!onHistory && existing) {
+        initStateIdle(); // ends any run still in flight
         existing.remove();
         teardownRowHoverListeners();
       } else if (onHistory && !existing) {
@@ -521,6 +522,7 @@
   let deletedCount      = 0;
   let skippedCount      = 0;
   let cancelRequested   = false;
+  let _run              = 0; // bumped when the panel resets; a run that sees it change stops
   let _navAbortFn       = null;
   let deletionStartTime = 0;
   let wakeLockSentinel  = null;
@@ -543,84 +545,10 @@
     { label: 'All time', days: null },
   ];
 
-  // Hidden tabs clamp setTimeout to ~1s, so a 150ms-per-item deletion stretches
-  // to seconds per item and starts skipping rows outright. A blob Worker timer
-  // can never help on YouTube — Trusted Types rejects the blob URL, and CSP
-  // blocks blob: workers even past that — but the audio clock runs on its own thread
-  // and is not throttled while the tab is hidden. Scheduling a silent source to
-  // stop and waiting for its 'ended' event gives a timer that needs no URL at
-  // all, so nothing in YouTube's CSP has anything to bite on.
-  let _audioCtx    = null;
-  let _audioSink   = null;
-  let _audioFailed = false;
-
-  function getAudioClock() {
-    if (_audioFailed) return null;
-    if (_audioCtx)    return _audioCtx;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) { _audioFailed = true; return null; }
-      const ctx = new Ctx();
-      // The graph has to reach the destination for the context to keep running,
-      // so it terminates in a zero gain node and never makes a sound.
-      const sink = ctx.createGain();
-      sink.gain.value = 0;
-      sink.connect(ctx.destination);
-      _audioCtx  = ctx;
-      _audioSink = sink;
-      return ctx;
-    } catch (err) {
-      _audioFailed = true;
-      return null;
-    }
-  }
-
-  // Autoplay policy only lets a context start from a user gesture, so this is
-  // called synchronously from the Scan/Delete click, not lazily from sleep().
-  function startAudioClock() {
-    const ctx = getAudioClock();
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
-  }
-
-  // Closing it drops the tab's audio indicator as soon as a run finishes.
-  function stopAudioClock() {
-    if (_audioCtx) {
-      _audioCtx.close().catch(() => {});
-      _audioCtx  = null;
-      _audioSink = null;
-    }
-  }
-
-  function audioSleep(ms) {
-    const ctx = getAudioClock();
-    if (!ctx || ctx.state !== 'running') return null;
-    try {
-      const src = ctx.createConstantSource();
-      src.connect(_audioSink);
-      const ended = new Promise(resolve => { src.onended = resolve; });
-      src.start();
-      src.stop(ctx.currentTime + ms / 1000);
-      return ended;
-    } catch (err) {
-      return null;
-    }
-  }
-
+  // Hidden tabs clamp this to ~1s. Only page mode paces itself with it, and page
+  // mode needs the foreground anyway.
   function sleep(ms) {
-    return new Promise(resolve => {
-      let done = false;
-      const finish = () => { if (!done) { done = true; resolve(); } };
-
-      // Always-on backup: setTimeout guarantees the promise resolves even if
-      // the audio clock never started or was silently suspended.
-      setTimeout(finish, ms);
-
-      // Unthrottled in hidden tabs, where the setTimeout above is clamped to
-      // ~1s. Purely additive — if the context never started, this is a no-op
-      // and the timer above still carries the run.
-      const audio = audioSleep(ms);
-      if (audio) audio.then(finish);
-    });
+    return new Promise(resolve => setTimeout(resolve, ms));
   }
 
   // Screen Wake Lock — keeps the display from sleeping/locking while a scan
@@ -628,8 +556,6 @@
   // the lock automatically when the tab is hidden, so it can't fight tab
   // backgrounding (see visibilitychange handler in init() for reacquisition).
   async function acquireWakeLock() {
-    // Must run synchronously off the originating click — see startAudioClock.
-    startAudioClock();
     if (!('wakeLock' in navigator) || wakeLockSentinel) return;
     try {
       wakeLockSentinel = await navigator.wakeLock.request('screen');
@@ -640,7 +566,6 @@
   }
 
   function releaseWakeLock() {
-    stopAudioClock();
     if (wakeLockSentinel) {
       wakeLockSentinel.release().catch(() => {});
       wakeLockSentinel = null;
@@ -875,7 +800,7 @@
       const sm   = CAL_MONTHS[selectedStart.getMonth()];
       const em   = CAL_MONTHS[selectedEnd.getMonth()];
       const days = Math.round((selectedEnd - selectedStart) / 86400000) + 1;
-      labelText  = `${sm} ${selectedStart.getDate()} – ${em} ${selectedEnd.getDate()}, ${selectedEnd.getFullYear()}`;
+      labelText  = `${sm} ${selectedStart.getDate()}, ${selectedStart.getFullYear()} – ${em} ${selectedEnd.getDate()}, ${selectedEnd.getFullYear()}`;
       strongText = `${days} days selected`;
     }
 
@@ -1126,9 +1051,14 @@
       case STATE.DONE:
         actionBtn.textContent = 'Scan Again';
         actionBtn.onclick     = initStateIdle;
-        insertInfo(actionBtn, 'green', data.skipped > 0
-          ? `✓ Done! ${data.count} deleted, ${data.skipped} skipped`
-          : `✓ Done! Deleted ${data.count} items`, null);
+        if (data.stopped) {
+          insertInfo(actionBtn, 'red', `Stopped early — ${data.count} deleted, ${data.skipped} not deleted`,
+                     'Scan again to finish');
+        } else {
+          insertInfo(actionBtn, 'green', data.skipped > 0
+            ? `✓ Done! ${data.count} deleted, ${data.skipped} skipped`
+            : `✓ Done! Deleted ${data.count} items`, null);
+        }
         insertRefreshButton(actionBtn);
         break;
 
@@ -1218,6 +1148,8 @@
   }
 
   function initStateIdle() {
+    _run++;
+    releaseWakeLock();
     foundItems      = new Set();
     _apiCmds        = null;
     deletedCount    = 0;
@@ -1289,7 +1221,9 @@
     // YouTube renders older sections with an abbreviated month and no year,
     // e.g. "Jun 3", "May 26" — and occasionally a full name / trailing year.
     // Match on the month-name prefix so both "Jun" and "June" resolve.
-    const monthDay = text.match(/^([A-Za-z]+)\s+(\d+)(?:,?\s+(\d{4}))?$/);
+    // Day-first headings ("3 Jun") are flipped to month-first before matching.
+    const monthDay = text.replace(/^(\d+)\s+([A-Za-z]+)/, '$2 $1')
+                         .match(/^([A-Za-z]+)\s+(\d+)(?:,?\s+(\d{4}))?$/);
     if (monthDay) {
       const key  = monthDay[1].toLowerCase();
       const mIdx = CAL_MONTHS.findIndex(m => m.toLowerCase().startsWith(key));
@@ -1323,6 +1257,7 @@
     if (_manualBusy) return; // a row's ✕ click is still resolving
     foundItems      = new Set();
     _apiCmds        = null;
+    _undatedSkipped = false;
     deletedCount    = 0;
     cancelRequested = false;
 
@@ -1338,9 +1273,11 @@
     }
 
     setState(STATE.SCANNING, { count: 0 });
-    acquireWakeLock(); // synchronously off the click — see startAudioClock
+    acquireWakeLock();
+    const run = _run;
     (async () => {
       const cmds = _apiUsable ? await apiScan(filterFn, stopBefore) : null;
+      if (run !== _run) return;
       if (cmds) { _apiCmds = cmds; onScanComplete(); }
       else scrollAndCollect(filterFn);
     })();
@@ -1359,6 +1296,7 @@
   }
 
   async function scrollAndCollect(filterFn) {
+    const run = _run;
     let sameSizeCount = 0;
     let lastHeight    = 0;
 
@@ -1428,6 +1366,7 @@
 
       window.scrollTo(0, currentHeight);
       await waitForGrowth(currentHeight, SCROLL_PAUSE_MS);
+      if (run !== _run) return;
     }
 
     onScanComplete();
@@ -1441,9 +1380,13 @@
     if (count === 0) {
       setState(STATE.IDLE);
       flashInfo('blue', 'No items found in this range.');
-      return;
+    } else {
+      setState(STATE.READY, { count });
     }
-    setState(STATE.READY, { count });
+    if (_undatedSkipped) {
+      insertInfo(document.getElementById('ytc-action'), 'red',
+        "Some entries were left out: their date heading couldn't be read.");
+    }
   }
 
   function removeNavAbort() {
@@ -1715,13 +1658,13 @@
   // at header.itemSectionHeaderRenderer.title, rows mix lockupViewModel and
   // legacy videoRenderer (Shorts) and both yield exactly one remove command,
   // and /feedback with SAPISIDHASH auth returns isProcessed: true and the row
-  // is gone on re-fetch. NOT yet seen live: a continuation page (that history
-  // fit in one response). Every step still fails closed — a browse response
+  // is gone on re-fetch. Continuation pages verified live 2026-12-22. Every step still fails closed — a browse response
   // that doesn't parse drops the scan back to the DOM path, a refused delete
   // switches this page load to the DOM path, and a deletion only counts when
   // the server reports that token as processed.
 
   let _apiUsable = true; // false once YouTube refuses a direct delete this page load
+  let _undatedSkipped = false; // the API scan left out rows whose date heading it couldn't read
   let _apiCmds   = null; // the API scan's result; null means foundItems (DOM) holds the run
 
   // Safari's Userscripts app runs this script in the extension's isolated
@@ -1766,19 +1709,25 @@
   }
 
   // Resolves to the parsed JSON, or null on any failure. Callers treat null as
-  // "fall back", never as "nothing there".
+  // "fall back", never as "nothing there". A network error, 429 or 5xx gets one
+  // retry, so a single blip doesn't end a long run.
   async function innertube(endpoint, body, context = cfg('INNERTUBE_CONTEXT')) {
     if (!context) return null;
     const key = cfg('INNERTUBE_API_KEY');
-    try {
-      const res = await fetch(`${location.origin}/youtubei/v1/${endpoint}?prettyPrint=false` + (key ? '&key=' + encodeURIComponent(key) : ''), {
-        method:      'POST',
-        credentials: 'include',
-        headers:     await authHeaders(),
-        body:        JSON.stringify({ context, ...body }),
-      });
-      return res.ok ? await res.json() : null;
-    } catch (e) { return null; }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await sleep(1000);
+      try {
+        const res = await fetch(`${location.origin}/youtubei/v1/${endpoint}?prettyPrint=false` + (key ? '&key=' + encodeURIComponent(key) : ''), {
+          method:      'POST',
+          credentials: 'include',
+          headers:     await authHeaders(),
+          body:        JSON.stringify({ context, ...body }),
+        });
+        if (res.ok) return await res.json();
+        if (res.status !== 429 && res.status < 500) return null;
+      } catch (e) {}
+    }
+    return null;
   }
 
   function textOf(t) {
@@ -1830,12 +1779,13 @@
   // or null if a response isn't the shape expected. History is newest-first,
   // so paging stops early once a section is older than stopBefore (if given).
   async function apiScan(filterFn, stopBefore) {
+    const run   = _run;
     const byTok = new Map();
     let sawSection = false;
     let unreadable = false;
     let json = await innertube('browse', { browseId: 'FEhistory' });
 
-    while (json) {
+    while (json && run === _run) {
       let next = null;
       let stop = false;
       const seen = new WeakSet();
@@ -1844,8 +1794,6 @@
         seen.add(x);
         const sec = x.itemSectionRenderer;
         if (sec) {
-          // Same rule as the DOM scan: a section without a parseable date
-          // header is never a history day, whatever the filter says.
           const hdr    = sec.header && sec.header.itemSectionHeaderRenderer;
           const header = textOf(hdr && hdr.title).trim();
           const date   = header && parseSectionDate(header);
@@ -1862,6 +1810,15 @@
             }
             return;
           }
+          // Rows under a heading we can't date: "All time" (the only filter that
+          // accepts one) takes them, any other range leaves them out and says so.
+          const undated = removeCommandsIn(sec.contents);
+          if (undated.length) {
+            sawSection = true;
+            if (filterFn(header)) for (const cmd of undated) byTok.set(cmd.tok, cmd);
+            else _undatedSkipped = true;
+            return;
+          }
         }
         const cont = x.continuationItemRenderer;
         const tok  = cont && cont.continuationEndpoint && cont.continuationEndpoint.continuationCommand &&
@@ -1875,7 +1832,7 @@
       if (stop || !next) return [...byTok.values()];
       json = await innertube('browse', { continuation: next });
     }
-    return null; // a continuation failed mid-feed: the result would be partial
+    return null; // a continuation failed mid-feed (the result would be partial), or the run ended
   }
 
   // Resolves to how many tokens the server reports processed, or -1 if the
@@ -1896,32 +1853,36 @@
 
   // The first token goes out alone, so a request shape YouTube refuses costs
   // one row's worth of nothing instead of a batch reported as a clean run.
-  // Resolves false only if that very first request was refused.
+  // Resolves to 'refused' if that very first request was, 'stopped' if a later
+  // one failed, else 'done'.
   async function deleteViaApi(cmds) {
     const total = cmds.length;
     const BATCH = 50;
+    const run   = _run;
     for (let i = 0; i < total && !cancelRequested; ) {
       const slice     = cmds.slice(i, i === 0 ? 1 : i + BATCH);
       const processed = await apiDeleteBatch(slice);
-      if (i === 0 && processed <= 0) return false;
+      if (run !== _run) return 'stopped';
+      if (i === 0 && processed <= 0) return 'refused';
       if (processed < 0) {             // failed mid-run: count the rest as skipped
         skippedCount += total - i;
-        updateDeletingProgress(deletedCount, total, skippedCount);
-        break;
+        return 'stopped';
       }
       deletedCount += processed;
       skippedCount += slice.length - processed;
       i += slice.length;
       updateDeletingProgress(deletedCount, total, skippedCount);
     }
-    return true;
+    return 'done';
   }
 
   async function runApiDelete(cmds) {
-    const ok = await deleteViaApi(cmds);
+    const run     = _run;
+    const outcome = await deleteViaApi(cmds);
+    if (run !== _run) return;
     removeNavAbort();
     releaseWakeLock();
-    if (!ok) {
+    if (outcome === 'refused') {
       _apiUsable = false;
       _apiCmds   = null;
       setState(STATE.IDLE);
@@ -1930,7 +1891,7 @@
       return;
     }
     if (cancelRequested) setState(STATE.CANCELLED, { deleted: deletedCount, skipped: skippedCount });
-    else                 setState(STATE.DONE,      { count: deletedCount, skipped: skippedCount });
+    else                 setState(STATE.DONE,      { count: deletedCount, skipped: skippedCount, stopped: outcome === 'stopped' });
   }
 
   // The click sequence for one row: hover -> open its ⋮ menu -> click "Remove
@@ -2007,8 +1968,10 @@
     };
 
     const total = items.length;
+    const run   = _run;
 
     for (let i = 0; i < items.length; i++) {
+      if (run !== _run) return;
       if (!items[i].isConnected) {
         skippedCount++;
         updateDeletingProgress(deletedCount, total, skippedCount);
@@ -2023,6 +1986,7 @@
 
       const item = items[i];
       const { ok, reason } = await domRemoveItem(item);
+      if (run !== _run) return;
 
       if (ok) {
         deletedCount++;
@@ -2297,6 +2261,9 @@
       // Without this, a later delete run walks into the tombstone this row
       // just became, finds no menu button, and pays a skip *and* a backoff
       // for a row that was already gone.
+      if (_apiCmds && currentState === STATE.READY) {
+        setState(STATE.IDLE); // API commands can't be matched to a row, so re-scan
+      }
       if (foundItems.has(row)) {
         foundItems.delete(row);
         if (currentState === STATE.READY) {
