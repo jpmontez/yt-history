@@ -48,16 +48,16 @@ The panel appears in the sidebar, or above the video feed in narrow windows.
 
 Presets work in whole calendar days, counted back from today. Each one deletes everything watched **on or before** that day.
 
-| Option   | Deletes entries watched on or before |
-|----------|--------------------------------------|
-| 1 day    | Yesterday                            |
-| 3 days   | 3 days ago                           |
-| 1 week   | 7 days ago                           |
-| 2 weeks  | 14 days ago                          |
-| 1 month  | 30 days ago                          |
-| 3 months | 90 days ago                          |
-| 6 months | 180 days ago                         |
-| All time | Everything, including today          |
+| Option                 | Deletes entries watched on or before |
+|------------------------|--------------------------------------|
+| 1 day ago and older    | Yesterday                            |
+| 3 days ago and older   | 3 days ago                           |
+| 1 week ago and older   | 7 days ago                           |
+| 2 weeks ago and older  | 14 days ago                          |
+| 1 month ago and older  | 30 days ago                          |
+| 3 months ago and older | 90 days ago                          |
+| 6 months ago and older | 180 days ago                         |
+| All time               | Everything, including today          |
 
 Changing the dropdown after a scan resets the panel, so you can re-scan with the new range.
 

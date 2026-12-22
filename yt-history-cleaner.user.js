@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT History Cleaner
 // @namespace    https://github.com/jpmontez
-// @version      1.24
+// @version      1.25
 // @description  Bulk-delete YouTube watch history by time range
 // @match        *://www.youtube.com/*
 // @match        *://youtube.com/*
@@ -701,7 +701,7 @@
 
     const label = document.createElement('div');
     label.className   = 'ytc-label';
-    label.textContent = 'Delete history older than:';
+    label.textContent = 'Delete history from:';
     quickSection.appendChild(label);
 
     const select = document.createElement('select');
@@ -709,7 +709,7 @@
     TIME_RANGES.forEach((range, i) => {
       const opt = document.createElement('option');
       opt.value       = String(i);
-      opt.textContent = range.label;
+      opt.textContent = range.days === null ? range.label : `${range.label} ago and older`;
       select.appendChild(opt);
     });
     quickSection.appendChild(select);
@@ -869,7 +869,7 @@
     let labelText, strongText;
     if (!selectedEnd) {
       const m   = CAL_MONTHS[selectedStart.getMonth()];
-      labelText  = `Older than ${m} ${selectedStart.getDate()}, ${selectedStart.getFullYear()}`;
+      labelText  = `${m} ${selectedStart.getDate()}, ${selectedStart.getFullYear()} and older`;
       strongText = '1 date selected';
     } else {
       const sm   = CAL_MONTHS[selectedStart.getMonth()];
@@ -891,6 +891,7 @@
     const clearBtn = document.createElement('button');
     clearBtn.className   = 'ytc-cal-clear';
     clearBtn.textContent = '× Clear';
+    clearBtn.disabled    = currentState === STATE.SCANNING || currentState === STATE.DELETING;
     clearBtn.onclick     = () => {
       selectedStart = null;
       selectedEnd   = null;
@@ -898,7 +899,7 @@
       renderCalendar();
       const actionBtn = document.getElementById('ytc-action');
       if (actionBtn) actionBtn.disabled = true;
-      if (currentState === STATE.READY) setState(STATE.IDLE);
+      if (currentState !== STATE.IDLE) setState(STATE.IDLE);
     };
 
     summary.appendChild(textWrap);
@@ -1009,7 +1010,8 @@
       selectedEnd   = null;
     }
 
-    if (currentState === STATE.READY) setState(STATE.IDLE);
+    // Also leaves DONE/CANCELLED; a finished run would otherwise keep Scan disabled.
+    if (currentState !== STATE.IDLE) setState(STATE.IDLE);
 
     renderCalendar();
 
