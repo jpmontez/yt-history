@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT History Cleaner
 // @namespace    https://github.com/jpmontez
-// @version      1.27
+// @version      1.28
 // @description  Bulk-delete YouTube watch history by time range
 // @match        *://www.youtube.com/*
 // @match        *://youtube.com/*
@@ -756,7 +756,7 @@
 
       cell.classList.remove('range-start', 'range-end', 'in-range', 'selected-single');
 
-      if (startMs !== null && endMs !== null) {
+      if (startMs !== null && endMs !== null && startMs !== endMs) {
         if      (cellMs === startMs)                   cell.classList.add('range-start');
         else if (cellMs === endMs)                     cell.classList.add('range-end');
         else if (cellMs > startMs && cellMs < endMs)   cell.classList.add('in-range');
@@ -796,6 +796,9 @@
       const m   = CAL_MONTHS[selectedStart.getMonth()];
       labelText  = `${m} ${selectedStart.getDate()}, ${selectedStart.getFullYear()} and older`;
       strongText = '1 date selected';
+    } else if (selectedEnd.getTime() === selectedStart.getTime()) {
+      labelText  = `Only ${CAL_MONTHS[selectedStart.getMonth()]} ${selectedStart.getDate()}, ${selectedStart.getFullYear()}`;
+      strongText = '1 day selected';
     } else {
       const sm   = CAL_MONTHS[selectedStart.getMonth()];
       const em   = CAL_MONTHS[selectedEnd.getMonth()];
@@ -897,7 +900,7 @@
     hint.textContent = !selectedStart
       ? 'Select a date'
       : !selectedEnd
-        ? 'Click another date to set a range'
+        ? 'Click again for only this day, or another date for a range'
         : 'Click a date to start over';
 
     const nextNavBtn = document.getElementById('ytc-cal-next');
@@ -922,9 +925,7 @@
       selectedStart = date;
       selectedEnd   = null;
     } else if (!selectedEnd) {
-      if (date.getTime() === selectedStart.getTime()) {
-        selectedStart = null;
-      } else if (date < selectedStart) {
+      if (date < selectedStart) {
         selectedEnd   = selectedStart;
         selectedStart = date;
       } else {

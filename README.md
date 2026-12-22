@@ -68,6 +68,7 @@ Changing the dropdown after a scan resets the panel, so you can re-scan with the
 Select **Custom Date** in the mode control at the top of the panel to open the calendar.
 
 - **Single date:** click one date to delete that day and everything before it. The Scan button activates immediately.
+- **Only one day:** click the same date twice.
 - **Date range:** click a start date, then an end date — order doesn't matter, the earlier one always becomes the start. Everything watched within that window, both ends included, is deleted. The summary shows the span, the number of days, and a **× Clear** button.
 - **Start over:** clicking a third date starts a new selection from that date.
 

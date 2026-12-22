@@ -36,7 +36,7 @@ function load(respond) {
     return respond(body, requests.length);
   };
   const exposed = SRC.replace(/init\(\);\s*\}\)\(\);\s*$/, `init();
-    return { parseSectionDate, isSectionInCustomRange, apiScan, handleScan, handleDelete, initStateIdle, handleRowX,
+    return { handleDateClick, get picked() { return { start: selectedStart, end: selectedEnd }; }, parseSectionDate, isSectionInCustomRange, apiScan, handleScan, handleDelete, initStateIdle, handleRowX,
              stubRemove() { domRemoveItem = async () => ({ ok: true }); },
              get state() { return currentState; }, get cmds() { return _apiCmds; },
              get deleted() { return deletedCount; }, get skipped() { return skippedCount; } };
@@ -79,6 +79,15 @@ test('a custom range includes both ends and nothing outside', () => {
   const range = { start: new Date(2024, 5, 3), end: new Date(2024, 5, 5) };
   const hits  = [2, 3, 4, 5, 6].filter(d => app.isSectionInCustomRange(`Jun ${d}, 2024`, range));
   assert.deepStrictEqual(hits, [3, 4, 5]);
+});
+
+test('clicking a date twice picks only that day', () => {
+  const { app } = load();
+  app.handleDateClick(new Date(2024, 5, 3));
+  assert.ok(app.isSectionInCustomRange('Jun 2, 2024', app.picked)); // one click: and older
+  app.handleDateClick(new Date(2024, 5, 3));
+  const hit = h => app.isSectionInCustomRange(h, app.picked);
+  assert.deepStrictEqual(['Jun 2, 2024', 'Jun 3, 2024', 'Jun 4, 2024'].map(hit), [false, true, false]);
 });
 
 test('"Clear all watch history" is never collected', async () => {
