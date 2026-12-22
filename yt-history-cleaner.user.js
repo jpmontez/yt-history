@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT History Cleaner
 // @namespace    https://github.com/jpmontez
-// @version      1.28
+// @version      1.29
 // @description  Bulk-delete YouTube watch history by time range
 // @match        *://www.youtube.com/*
 // @match        *://youtube.com/*
@@ -1061,6 +1061,10 @@
             : `✓ Done! Deleted ${data.count} items`, null);
         }
         insertRefreshButton(actionBtn);
+        // The feed still lists what was just deleted. Skips stay up to be read.
+        if (!data.stopped && !data.skipped) {
+          setTimeout(() => { if (currentState === STATE.DONE) window.location.reload(); }, 1500);
+        }
         break;
 
       case STATE.CANCELLED:

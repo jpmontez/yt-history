@@ -17,7 +17,7 @@ function load(respond) {
   const els   = {};
   const page  = { height: 0, scrolls: 0 };
   const nav   = [];
-  const location = { origin: 'https://www.youtube.com', href: '', pathname: '/feed/history' };
+  const location = { origin: 'https://www.youtube.com', href: '', pathname: '/feed/history', reloads: 0, reload() { this.reloads++; } };
   const document = {
     cookie: '', addEventListener() {}, createElement: el,
     getElementById: id => (els[id] ??= el()),
@@ -46,7 +46,7 @@ function load(respond) {
     window, document, location, ytcfg, fetch, {}, () => 0, fn => setImmediate(fn));
   const go = pathname => { location.pathname = pathname; nav.forEach(fn => fn()); };
   els['ytc-range'] = Object.assign(el(), { value: '7' }); // All time
-  return { app, els, go, page };
+  return { app, els, go, page, location };
 }
 
 const ok   = json => ({ ok: true, status: 200, json: async () => json });
@@ -134,6 +134,19 @@ test('nothing is skipped when YouTube only processes the first 30 tokens of a re
   app.handleDelete();
   await settle();
   assert.deepStrictEqual([app.state, app.deleted, app.skipped], ['done', 200, 0]);
+});
+
+test('the page refreshes itself only after a run that deleted everything', async () => {
+  const reloads = async respond => {
+    const t = await readyToDelete(60, respond);
+    t.app.handleDelete();
+    await settle();
+    assert.strictEqual(t.app.state, 'done');
+    return t.location.reloads;
+  };
+  assert.strictEqual(await reloads(processed), 1);
+  assert.strictEqual(await reloads((body, n) => (n >= 3 ? fail(503) : processed(body))), 0); // stopped early
+  assert.strictEqual(await reloads(body => ok({ feedbackResponses: body.feedbackTokens.map((_, i) => ({ isProcessed: i < 5 })) })), 0); // skips
 });
 
 test('one 503 during a delete is retried', async () => {

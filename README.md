@@ -38,7 +38,7 @@ The panel appears in the sidebar, or above the video feed in narrow windows.
    - **Custom Date:** pick an exact date or date range on the calendar (see [Custom Date Picker](#custom-date-picker)).
 2. Click **Scan**. The script reads your history and shows how many entries match — in seconds for most histories, without scrolling the page.
 3. Click **Delete N items** to start. A progress bar and ETA track the run, and you can switch to another tab or window while it works. Click **Cancel** to stop early; anything already deleted stays deleted.
-4. When it finishes, a green confirmation shows how many entries were deleted (and how many were skipped, if any). If YouTube stops responding partway, a red message says how many are left; scan again to finish. The history page itself doesn't update on its own — click **Refresh Page** to see the result, or **Scan Again** to start over.
+4. When it finishes, a green confirmation shows how many entries were deleted (and how many were skipped, if any). If YouTube stops responding partway, a red message says how many are left; scan again to finish. If everything was deleted, the page then refreshes itself. Otherwise it stays put so you can read the message: click **Refresh Page** to see the result, or **Scan Again** to start over.
 
 **Removing a single video:** hover (or tab to) any thumbnail in the feed and a **✕** appears in its top-left corner — click it to remove just that video without opening YouTube's own menu. It's disabled while a scan or deletion is running.
 
